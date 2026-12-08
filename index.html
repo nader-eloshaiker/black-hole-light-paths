@@ -1346,7 +1346,7 @@ select { -webkit-appearance: none; appearance: none; padding-right: 38px; text-o
   // Black holes to pick from (sources in the maths section). Picking one sets its spin, gravity to full strength and its
   // real size. Cygnus X-1 is measured above 0.9985. The last two are made-up examples, taken not to spin.
   const HOLES = [
-    { id: 'gargantua', label: 'Gargantua, from Interstellar', spin: GARGANTUA_SPIN, text: 'Gargantua: within 10⁻¹⁴ of the fastest spin possible.' },
+    { id: 'gargantua', label: 'Gargantua, Interstellar (fictional)', spin: GARGANTUA_SPIN, text: 'Gargantua: within 10⁻¹⁴ of the fastest spin possible, far faster than any real black hole.' },
     { id: 'sgra', label: 'Sagittarius A*, our galaxy’s centre', spin: 0.9, text: 'Sagittarius A*: about 0.9, estimated from its outflows.' },
     { id: 'm87', label: 'M87*, the first one photographed', spin: 0.8, text: 'M87*: 0.8 or more, from how fast its disk turns.' },
     { id: 'cygx1', label: 'Cygnus X-1, the first one found', spin: SPIN_MAX, text: 'Cygnus X-1: measured above 0.998, the slider’s top.' },
@@ -1831,6 +1831,34 @@ void main(){
     const u = tHalf / VIEW_HALF_W;   // time map: offsets written for the whole-disk view shrink with the zoom
     const sc = W / (2 * cam.half), cx = W / 2 - cam.x * sc, cy = H / 2 + cam.y * sc;
     const X = x => cx + x * sc, Y = y => cy - y * sc;
+    // time map: boxes already drawn, so that the photon sphere label, drawn last, can find a free place
+    let callout = null;                               // time map: set below, used again for the photon sphere
+    const taken = [], take = (x0, y0, x1, y1) => taken.push({ x0, y0, x1, y1 });
+    const isFree = b => b.x0 >= 0 && b.x1 <= W && b.y0 >= 0 && b.y1 <= H
+      && !taken.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+    // how many drawn boxes b covers; leaving the map counts as worse than any overlap
+    const hits = b => (b.x0 < 0 || b.x1 > W || b.y0 < 0 || b.y1 > H ? 99 : 0) + taken.filter(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0).length;
+    const ringDeg = new Map();                        // time map: the angle each ring's clock and label ended up at
+    let endu = null;                                  // time map: where the Endurance's label goes
+    if (kind === 'time') {
+      const mono = w => `${w} ${11 * dpr}px "IBM Plex Mono", ui-monospace, Menlo, monospace`, narrow = W < 640 * dpr;
+      ctx.font = mono(400); take(10 * dpr, (narrow ? 36 : 12) * dpr, 18 * dpr + ctx.measureText('accretion disk, seen from above').width, (narrow ? 54 : 30) * dpr);
+      ctx.font = mono(500); take(W - 42 * dpr - ctx.measureText('your clock, far away: 100%').width, 6 * dpr, W, 34 * dpr);
+      // the Endurance and its label: the side with room for the label (the side away from the captions when both have
+      // room), and a shorter label when neither side has room
+      const px = X(state.probe.x), py = Y(state.probe.y), R = 14 * dpr, rate = probeRate();
+      let txt = (rate <= 0 ? 'Endurance: inside the horizon' : `Endurance: time runs at ${fmtPct(rate)}`) + '  · drag me';
+      const room = t => { const w = ctx.measureText(t).width + 8 * dpr; return { r: px + R + 12 * dpr + w <= W, l: px - R - 12 * dpr - w >= 0 }; };
+      let fit = room(txt);
+      if (!fit.r && !fit.l) { txt = rate <= 0 ? 'inside the horizon' : `Endurance: ${fmtPct(rate)}`; fit = room(txt); }
+      const tw = ctx.measureText(txt).width + 8 * dpr;
+      const sideBox = left => { const x = left ? px - R - 10 * dpr - tw : px + R + 10 * dpr; return { x0: x, y0: py - 8 * dpr, x1: x + tw, y1: py + 8 * dpr }; };
+      const pref = px > W * 0.62;
+      const leftSide = fit.r && fit.l ? (isFree(sideBox(pref)) || !isFree(sideBox(!pref)) ? pref : !pref) : fit.l;
+      endu = { txt, leftSide, tx: leftSide ? px - R - 14 * dpr : px + R + 14 * dpr, box: sideBox(leftSide) };
+      take(px - R - 8 * dpr, py - R - 8 * dpr, px + R + 8 * dpr, py + R + 8 * dpr);
+      take(endu.box.x0, endu.box.y0, endu.box.x1, endu.box.y1);
+    }
     const dirX = Math.cos(state.inc * Math.PI / 180), dirY = Math.sin(state.inc * Math.PI / 180);   // towards you
     const nearFade = (x, y) => Math.min(1, Math.max(0, (FADE1 - (x * dirX + y * dirY)) / (FADE1 - FADE0)));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1878,10 +1906,19 @@ void main(){
         ctx.strokeStyle = 'rgba(156,198,255,0.45)'; ctx.lineWidth = 1 * dpr; ctx.setLineDash([2 * dpr, 3 * dpr]);
         ctx.beginPath(); ctx.arc(X(0), Y(0), rr * sc, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         if (angDeg !== null && rr * sc > 14 * dpr) {
-          const cR = ringClockR(rr), a = angDeg * Math.PI / 180, out = rr * sc + (cR ? cR + 11 * dpr : 0);
-          const lx = X(0) + Math.cos(a) * out, ly = Y(0) - Math.sin(a) * out;
+          const cR = ringClockR(rr), out = rr * sc + (cR ? cR + 11 * dpr : 0);
           const label = Math.round(f * 100) + '%';
           const tw = ctx.measureText(label).width + 6 * dpr;
+          // the clock and its label move round the ring, as little as possible, until they cover no caption
+          const boxes = d => {
+            const a = d * Math.PI / 180, lx = X(0) + Math.cos(a) * out, ly = Y(0) - Math.sin(a) * out;
+            const cx2 = X(0) + Math.cos(a) * rr * sc, cy2 = Y(0) - Math.sin(a) * rr * sc;
+            return [{ x0: lx - tw / 2, y0: ly - 7 * dpr, x1: lx + tw / 2, y1: ly + 7 * dpr }].concat(cR ? [{ x0: cx2 - cR - 2 * dpr, y0: cy2 - cR - 2 * dpr, x1: cx2 + cR + 2 * dpr, y1: cy2 + cR + 2 * dpr }] : []);
+          };
+          let deg = angDeg;
+          for (const d of [0, -10, 10, -20, 20, -30, 30, -45, 45].map(o => angDeg + o)) if (boxes(d).every(isFree)) { deg = d; break; }
+          boxes(deg).forEach(b => take(b.x0, b.y0, b.x1, b.y1)); ringDeg.set(f, deg);
+          const a = deg * Math.PI / 180, lx = X(0) + Math.cos(a) * out, ly = Y(0) - Math.sin(a) * out;
           ctx.fillStyle = 'rgba(5,6,10,0.85)'; ctx.fillRect(lx - tw / 2, ly - 7 * dpr, tw, 14 * dpr);
           ctx.fillStyle = COL_TIME; ctx.fillText(label, lx, ly);
         }
@@ -1974,7 +2011,6 @@ void main(){
     }
     ctx.textAlign = 'left';
     if (kind === 'light') ctx.fillText('photon sphere', X(rS * 0.73), Math.max(Y(-rS - 0.1), Y(0) + th + 20 * dpr));
-    else { ctx.textAlign = 'center'; ctx.fillText('photon sphere', X(0), Y(-rS) + 5 * dpr); }
 
     // real-world comparisons, drawn to the same scale as the side view
     const SC = SCALES[state.scale];
@@ -1984,7 +2020,8 @@ void main(){
       let orbitN = 0, barN = 0;
       const tag = (txt, x, y, align) => {
         ctx.textAlign = align; const w = ctx.measureText(txt).width + 8 * dpr;
-        ctx.fillStyle = 'rgba(5,6,10,0.8)'; ctx.fillRect(align === 'left' ? x - 4 * dpr : x - w + 4 * dpr, y - 8 * dpr, w, 16 * dpr);
+        const bx0 = align === 'left' ? x - 4 * dpr : x - w + 4 * dpr;
+        ctx.fillStyle = 'rgba(5,6,10,0.8)'; ctx.fillRect(bx0, y - 8 * dpr, w, 16 * dpr); take(bx0, y - 8 * dpr, bx0 + w, y + 8 * dpr);
         ctx.fillStyle = col; ctx.fillText(txt, x, y);
       };
       for (const it of SC.items) {
@@ -1995,19 +2032,21 @@ void main(){
           const a = (-35 - orbitN * 14) * Math.PI / 180;
           let ax = it.r * Math.cos(a), ay = it.r * Math.sin(a);
           if (Math.abs(ax) > tHalf - u || Math.abs(ay) > halfHs - u) { const k2 = Math.min((tHalf - u) / Math.abs(ax), (halfHs - u) / Math.abs(ay)); ax *= k2; ay *= k2; }
-          const ly = -halfHs + (3.9 + (SC.items.filter(i => i.type === 'orbit').length - 1 - orbitN) * 1.5) * u, lxr = tHalf - u;
+          const stackN = SC.items.filter(i => i.type === 'orbit').length - 1 - orbitN, lxr = tHalf - u;
+          const lyPx = Math.min(Y(-halfHs + (3.9 + stackN * 1.5) * u), Y(-halfHs + 1.2 * u) - (44 + stackN * 18) * dpr);
           orbitN++;
           const txt = it.label + (it.r < tHorizon() ? ' (inside the horizon)' : '');
           const tw = ctx.measureText(txt).width;
           ctx.strokeStyle = 'rgba(95,212,196,0.6)'; ctx.lineWidth = 0.8 * dpr;
-          ctx.beginPath(); ctx.moveTo(X(lxr) - tw - 10 * dpr, Y(ly)); ctx.lineTo(X(ax), Y(ay)); ctx.stroke();
-          tag(txt, X(lxr), Y(ly), 'right');
+          ctx.beginPath(); ctx.moveTo(X(lxr) - tw - 10 * dpr, lyPx); ctx.lineTo(X(ax), Y(ay)); ctx.stroke();
+          tag(txt, X(lxr), lyPx, 'right');
         } else if (it.type === 'ball') {
-          const bx = -tHalf + 2.5 * u, by = -halfHs + 2.6 * u, rr = Math.max(1.5 * dpr, it.r * sc);
+          const rr = Math.max(1.5 * dpr, it.r * sc), bx = -tHalf + 2.5 * u;
+          const by = Math.max(-halfHs + 2.6 * u, (cy - (Y(-halfHs + 1.2 * u) - 44 * dpr - Math.max(0, rr - 8 * dpr))) / sc);   // above the scale bar's notes
           ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(bx), Y(by), rr, 0, Math.PI * 2); ctx.fill();
           tag(it.label + ' (to scale)', X(bx) + rr + 6 * dpr, Y(by), 'left');
         } else if (it.type === 'bar') {
-          const bx = -tHalf + u, by = -halfHs + (2 + barN * 1.6) * u; barN++;
+          const bx = -tHalf + u, by = Math.max(-halfHs + (2 + barN * 1.6) * u, (cy - (Y(-halfHs + 1.2 * u) - (44 + barN * 18) * dpr)) / sc); barN++;
           ctx.strokeStyle = col; ctx.lineWidth = 3 * dpr;
           ctx.beginPath(); ctx.moveTo(X(bx), Y(by)); ctx.lineTo(X(bx + it.r), Y(by)); ctx.stroke();
           tag(it.label, X(bx + it.r) + 8 * dpr, Y(by), 'left');
@@ -2022,11 +2061,13 @@ void main(){
       ctx.strokeStyle = '#e7e9f0'; ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath(); ctx.moveTo(X(sx), Y(sy) - 4 * dpr); ctx.lineTo(X(sx), Y(sy)); ctx.lineTo(X(sx + len), Y(sy)); ctx.lineTo(X(sx + len), Y(sy) - 4 * dpr); ctx.stroke();
       ctx.font = font(11, 500); ctx.fillStyle = '#e7e9f0'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText(`${sig(nice)} ${un}`, X(sx + len / 2), Y(sy) - 6 * dpr);
+      const barTxt = `${sig(nice)} ${un}`;
+      ctx.fillText(barTxt, Math.min(X(sx + len / 2), W - 4 * dpr - ctx.measureText(barTxt).width / 2), Y(sy) - 6 * dpr);
       // a pulse of light runs along the bar; the label says how long real light takes to cover it
       const lightT = nice * uv / C;
       ctx.font = font(10, 500); ctx.fillStyle = '#fff6c8'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
       ctx.fillText(`light takes ${fmtSpan(lightT)}`, X(sx + len), Y(sy) - 20 * dpr);
+      take(X(sx + len) - ctx.measureText(`light takes ${fmtSpan(lightT)}`).width - 4 * dpr, Y(sy) - 34 * dpr, X(sx + len) + 4 * dpr, Y(sy) + 4 * dpr);
     }
 
     // observer marker: on the panel edge in the observer's direction
@@ -2074,7 +2115,7 @@ void main(){
       if (state.k > 0.001) for (const [f, deg] of [[0.9, 112], [0.75, 128], [0.5, 146]]) {
         const rr = ringR(f), R = ringClockR(rr);
         if (!R) continue;                                          // no room between the ring and the horizon
-        const a = deg * Math.PI / 180;
+        const a = (ringDeg.get(f) ?? deg) * Math.PI / 180;
         face(X(rr * Math.cos(a)), Y(rr * Math.sin(a)), R, f, COL_TIME);
       }
       const tx = W - 20 * dpr, ty = 20 * dpr;
@@ -2084,9 +2125,17 @@ void main(){
     }
     // time map: name the event horizon and, in the scene, the planet's orbit, each with a leader from outside
     if (kind === 'time') {
-      const callout = (r, deg, lines, col) => {
+      callout = (r, deg, lines, col, reach = 30, dry = false) => {
         const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), R = r * sc;
-        const ex = X(0) + c * R, ey = Y(0) - s * R, lx = X(0) + c * (R + 30 * dpr), ly = Y(0) - s * (R + 30 * dpr);
+        const ex = X(0) + c * R, ey = Y(0) - s * R, lx = X(0) + c * (R + reach * dpr), ly = Y(0) - s * (R + reach * dpr);
+        if (dry) {
+          ctx.font = font(11, 500);
+          const lh = 14 * dpr, top = ly - (lines.length - 1) * lh / 2, w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 8 * dpr;
+          let tx = lx + (c < 0 ? -5 : 5) * dpr;
+          if (c < 0) tx = Math.max(tx, w); else tx = Math.min(tx, W - w);
+          const x0 = c < 0 ? tx - w + 4 * dpr : tx - 4 * dpr;
+          return { x0, y0: top - 8 * dpr, x1: x0 + w, y1: top - 6 * dpr + lines.length * lh };
+        }
         ctx.strokeStyle = col; ctx.globalAlpha = 0.7; ctx.lineWidth = 1 * dpr;
         ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(lx, ly); ctx.stroke(); ctx.globalAlpha = 1;
         ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ex, ey, 2 * dpr, 0, Math.PI * 2); ctx.fill();
@@ -2096,17 +2145,33 @@ void main(){
         let tx = lx + (c < 0 ? -5 : 5) * dpr;                 // keep the text inside the map on narrow screens
         if (c < 0) tx = Math.max(tx, w); else tx = Math.min(tx, W - w);
         ctx.fillStyle = 'rgba(5,6,10,0.85)'; ctx.fillRect(c < 0 ? tx - w + 4 * dpr : tx - 4 * dpr, top - 8 * dpr, w, lines.length * lh + 2 * dpr);
+        take(c < 0 ? tx - w + 4 * dpr : tx - 4 * dpr, top - 8 * dpr, (c < 0 ? tx + 4 * dpr : tx - 4 * dpr + w), top - 6 * dpr + lines.length * lh);
         ctx.fillStyle = col; lines.forEach((l, i) => ctx.fillText(l, tx, top + i * lh));
       };
       const garg = state.scale === 'gargantua';
       if (rH * sc > 1) callout(rH, 203, [garg ? 'Gargantua’s event horizon' : 'event horizon', 'the black hole’s edge'], '#ffc98a');
       // Miller's planet on its orbit, with a clock hand that turns as fast as time passes there
-      const mr = millerR(), mRate = millerRate(), mDeg = -40, ma = mDeg * Math.PI / 180;
+      const mr = millerR(), mRate = millerRate(), MR = 8 * dpr;
+      const mHour = mRate > 0 ? `1 hour = ${fmtWords(3600 / mRate)}` : 'clock stopped';
+      const mLines = !millerMoved() ? ['Miller’s planet', mHour]
+        : W < 600 * dpr ? ['Miller’s planet, pushed out', mHour] : ['Miller’s planet', mHour, 'pushed out to the', 'closest stable orbit'];
+      const mDisc = d => { const x = X(mr * Math.cos(d * Math.PI / 180)), y = Y(mr * Math.sin(d * Math.PI / 180)); return { x0: x - MR - 3 * dpr, y0: y - MR - 3 * dpr, x1: x + MR + 3 * dpr, y1: y + MR + 3 * dpr }; };
+      const apart = (p, q) => p.x1 <= q.x0 || q.x1 <= p.x0 || p.y1 <= q.y0 || q.y1 <= p.y0;
+      // never under its own label; otherwise the place that covers the fewest other labels, in this order of preference
+      let mDeg = -40, mReach = 30, best = Infinity;
+      for (const reach of [30, 60, 90]) for (const d of [-40, -25, -55, -10, -70, 5, -85, 20, 35, 50, -100, -120, -135, 200, 180, 160, 135, 110]) {
+        const lab = callout(mr, d, mLines, '#9cc6ff', reach, true), disc = mDisc(d);
+        if (!apart(lab, disc)) continue;
+        const h = hits(lab) + hits(disc);
+        if (h < best) { best = h; mDeg = d; mReach = reach; }
+      }
+      const ma = mDeg * Math.PI / 180;
       ctx.strokeStyle = 'rgba(106,165,239,0.85)'; ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath(); ctx.arc(X(0), Y(0), mr * sc, 0, Math.PI * 2); ctx.stroke();
-      const mx = X(mr * Math.cos(ma)), my = Y(mr * Math.sin(ma)), MR = 8 * dpr, mt = state.time * mRate / 4 * Math.PI * 2;
-      callout(mr, mDeg, ['Miller’s planet', mRate > 0 ? `1 hour = ${fmtWords(3600 / mRate)}` : 'clock stopped'].concat(millerMoved() ? ['pushed out to the', 'closest stable orbit'] : []), '#9cc6ff');
+      const mx = X(mr * Math.cos(ma)), my = Y(mr * Math.sin(ma)), mt = state.time * mRate / 4 * Math.PI * 2;
+      callout(mr, mDeg, mLines, '#9cc6ff', mReach);
       ctx.fillStyle = 'rgba(5,6,10,0.9)'; ctx.beginPath(); ctx.arc(mx, my, MR + 2.5 * dpr, 0, Math.PI * 2); ctx.fill();
+      take(mx - MR - 3 * dpr, my - MR - 3 * dpr, mx + MR + 3 * dpr, my + MR + 3 * dpr);
       ctx.fillStyle = '#2f6fbf'; ctx.strokeStyle = COL_TIME; ctx.lineWidth = 1.4 * dpr;
       ctx.beginPath(); ctx.arc(mx, my, MR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6 * dpr; ctx.lineCap = 'round';
@@ -2134,18 +2199,19 @@ void main(){
       ctx.save(); ctx.setLineDash([3 * dpr, 3 * dpr]); ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = 'rgba(156,198,255,0.8)';
       ctx.beginPath(); ctx.arc(px, py, R + 7 * dpr, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
       ctx.font = `500 ${11 * dpr}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
-      ctx.textBaseline = 'middle';
-      let txt = (rate <= 0 ? 'Endurance: inside the horizon' : `Endurance: time runs at ${fmtPct(rate)}`) + '  · drag me';
-      // the side with room for the label; a shorter one when neither side has room
-      const room = t => { const w = ctx.measureText(t).width + 8 * dpr; return { r: px + R + 12 * dpr + w <= W, l: px - R - 12 * dpr - w >= 0 }; };
-      let fit = room(txt);
-      if (!fit.r && !fit.l) { txt = rate <= 0 ? 'inside the horizon' : `Endurance: ${fmtPct(rate)}`; fit = room(txt); }
-      const leftSide = fit.r && fit.l ? px > W * 0.62 : fit.l;
-      ctx.textAlign = leftSide ? 'right' : 'left';
-      const tx = leftSide ? px - R - 14 * dpr : px + R + 14 * dpr;
-      const tw = ctx.measureText(txt).width + 8 * dpr;
-      ctx.fillStyle = 'rgba(5,6,10,0.85)'; ctx.fillRect(leftSide ? tx - tw + 4 * dpr : tx - 4 * dpr, py - 8 * dpr, tw, 16 * dpr);
-      ctx.fillStyle = COL_TIME; ctx.fillText(txt, tx, py);
+      ctx.textBaseline = 'middle'; ctx.textAlign = endu.leftSide ? 'right' : 'left';
+      ctx.fillStyle = 'rgba(5,6,10,0.85)'; ctx.fillRect(endu.box.x0, endu.box.y0, endu.box.x1 - endu.box.x0, 16 * dpr);
+      ctx.fillStyle = COL_TIME; ctx.fillText(endu.txt, endu.tx, py);
+    }
+    // time map: the photon sphere label goes last, in the first place where it covers no other label
+    if (kind === 'time' && rS * sc > 2) {
+      const lines = ['photon sphere'], col = 'rgba(231,233,240,0.85)';
+      let deg = 250, reach = 30, best = Infinity;
+      for (const r2 of [30, 55]) for (const d of [250, 290, 270, 70, 110, 90, 200, 340, 160, 20]) {
+        const h = hits(callout(rS, d, lines, col, r2, true));
+        if (h < best) { best = h; deg = d; reach = r2; }
+      }
+      callout(rS, deg, lines, col, reach);
     }
   }
 
@@ -2166,7 +2232,7 @@ void main(){
       fact: 'The black hole at the centre of the Milky Way, photographed in 2022. Mercury’s orbit would sit inside its disk.',
       items: [{ type: 'ball', r: 6.96e8 / 1.27e10, label: 'the Sun' }, { type: 'orbit', r: 5.79e10 / 1.27e10, label: 'Mercury’s orbit' }, { type: 'orbit', r: AU / 1.27e10, label: 'Earth’s orbit' }] },
     gargantua: { name: 'Gargantua', mass: '100 million Suns', rs: 2.953e11,
-      fact: 'The black hole in Interstellar. Without spin, Earth’s whole orbit would fit inside its event horizon; spinning as fast as Gargantua does, the horizon halves and Earth’s orbit only just clears it.',
+      fact: 'The fictional black hole in Interstellar, designed with the physicist Kip Thorne so that its physics is real. Without spin, Earth’s whole orbit would fit inside its event horizon; spinning as fast as Gargantua does, the horizon halves and Earth’s orbit only just clears it.',
       items: [{ type: 'ball', r: 6.96e8 / 2.953e11, label: 'the Sun' }, { type: 'orbit', r: AU / 2.953e11, label: 'Earth’s orbit' }, { type: 'orbit', r: 1.524 * AU / 2.953e11, label: 'Mars’s orbit' }, { type: 'orbit', r: 5.2 * AU / 2.953e11, label: 'Jupiter’s orbit' }] },
     cygx1: { name: 'Cygnus X-1', mass: '21 Suns', rs: 6.26e4,
       fact: 'The first black hole ever identified, about 7,200 light years away. Stephen Hawking bet Kip Thorne it was not a black hole, and lost.',
