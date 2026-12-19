@@ -410,7 +410,6 @@ select { -webkit-appearance: none; appearance: none; padding-right: 38px; text-o
   .lrow svg { grid-area: dial; width: 40px; height: 40px; }
   .lname { grid-area: name; } .lrate { grid-area: rate; text-align: right; font-size: 17px; } .ltime { grid-area: time; }
   .ltrack { grid-area: track; margin-top: 6px; }
-  .ltime .exact { height: auto; }
   .lname span { white-space: normal; }
 }
 .probe-ctl { max-width: none; }
@@ -489,11 +488,25 @@ select { -webkit-appearance: none; appearance: none; padding-right: 38px; text-o
 #diveEnd { width: 100%; aspect-ratio: 4 / 3; display: block; border-radius: 12px; background: #000; border: 1px solid var(--line); }
 .dive-read { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; margin: 0; font-size: 13.5px; align-items: baseline; }
 .dive-read dt { color: var(--muted); }
-.dive-read dd { margin: 0; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
+.dive-read dd { margin: 0; min-height: 1lh; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
 .dive-read dd.end { color: var(--time); }
+.dive-side .dive-read { grid-template-columns: minmax(0, 1fr) 22ch; }
+@media (min-width: 600px) { .dive-side #dvB { min-height: 2lh; } }
 .dive-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .dive-ctl input[type=range] { flex: 1 1 240px; min-width: 0; }
 .dive-cap { margin: 0; min-height: 3.2em; font-size: 15.5px; color: var(--fg); max-width: 80ch; }
+@media (max-width: 599px) {
+  .dive-read, .dive-side .dive-read { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .dive-read dd { margin-bottom: 8px; text-align: left; }
+  .dive-read dd:last-child { margin-bottom: 0; }
+  .dive-cap { min-height: 3lh; }
+}
+@media (min-width: 901px) and (max-width: 1200px) {
+  .dive-side .dive-read { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .dive-side .dive-read dd { margin-bottom: 8px; text-align: left; }
+  .dive-side .dive-read dd:last-child { margin-bottom: 0; }
+  .dive-side #dvB { min-height: 1lh; }
+}
 .gravity-fig h3 { font-family: var(--display); font-weight: 500; font-size: 17px; margin: 0; }
 .gf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .gf-grid { grid-template-columns: 1fr; } }
